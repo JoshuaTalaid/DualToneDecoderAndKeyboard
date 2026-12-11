@@ -1,0 +1,137 @@
+/* ==========================================================================
+   theme.css - design tokens + shared UI primitives for the Dual-Tone Decoder.
+   Imported once from main.js. Components use these classes; layout lives in
+   each component's own scoped <style>.
+   ========================================================================== */
+
+:root {
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, 'Cascadia Mono', Menlo, Consolas, monospace;
+
+  --bg: #f3f5f8;
+  --surface: #ffffff;
+  --surface-hover: #f5f7fa;
+  --surface-sunken: #f7f9fb;
+  --border: #e1e6ed;
+  --border-strong: #c9d1dc;
+
+  --text: #1b2430;
+  --text-muted: #5d6b7e;
+  --text-faint: #8794a6;
+
+  --primary: #0f5d94;
+  --primary-hover: #0c4c78;
+  --primary-soft: #e7f1f9;
+  --focus: rgba(15, 93, 148, 0.45);
+
+  --success: #137a4f;
+  --success-soft: #e5f4ec;
+  --danger: #b42318;
+  --danger-soft: #fdeceb;
+  --warning: #8f5b00;
+  --warning-soft: #fff5de;
+  --info: #0f5d94;
+  --info-soft: #e7f1f9;
+
+  --radius: 12px;
+  --radius-sm: 8px;
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-md: 0 4px 16px rgba(16, 24, 40, 0.08);
+  --shadow-lg: 0 16px 48px rgba(16, 24, 40, 0.22);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 400 14px/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+button, input, select { font: inherit; color: inherit; }
+
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+/* ---------- surfaces ---------- */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+.muted { color: var(--text-muted); }
+.hint { color: var(--text-muted); font-size: 12.5px; line-height: 1.45; margin: 0; }
+
+/* ---------- buttons ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 36px; padding: 0 14px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text);
+  font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: background-color .12s, border-color .12s, box-shadow .12s, transform .06s;
+}
+.btn:hover:not(:disabled) { background: var(--surface-hover); border-color: #aeb8c6; }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: var(--shadow-sm); }
+.btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+.btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; box-shadow: var(--shadow-sm); }
+.btn-danger:hover:not(:disabled) { background: #961c12; border-color: #961c12; }
+.btn-ghost { background: transparent; border-color: transparent; color: var(--text-muted); }
+.btn-ghost:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border); color: var(--text); }
+.btn-sm { height: 30px; padding: 0 10px; font-size: 13px; }
+.btn-lg { height: 44px; padding: 0 18px; font-size: 15px; font-weight: 600; }
+.btn-block { width: 100%; }
+
+/* ---------- form controls ---------- */
+.input, .select {
+  width: 100%; min-width: 0; height: 36px; padding: 0 10px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text);
+  transition: border-color .12s, box-shadow .12s;
+}
+.input { font-variant-numeric: tabular-nums; }
+.input:hover:not(:disabled), .select:hover:not(:disabled) { border-color: #aeb8c6; }
+.input:focus, .select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--focus); }
+.input:disabled, .select:disabled { background: var(--surface-sunken); color: var(--text-faint); cursor: not-allowed; }
+.select {
+  appearance: none; -webkit-appearance: none; padding-right: 32px; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%235d6b7e' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 11px center;
+}
+.field-label { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+
+/* ---------- toggle switch (<label class="switch"><input type="checkbox"><span class="track"></span><span>Text</span></label>) ---------- */
+.switch { position: relative; display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
+.switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+.switch .track { flex: none; position: relative; width: 36px; height: 20px; border-radius: 999px; background: #c3ccd8; transition: background-color .15s; }
+.switch .track::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .15s;
+}
+.switch input:checked + .track { background: var(--primary); }
+.switch input:checked + .track::after { transform: translateX(16px); }
+.switch input:focus-visible + .track { outline: 2px solid var(--focus); outline-offset: 2px; }
+.switch input:disabled + .track { opacity: .5; }
+.switch:has(input:disabled) { cursor: not-allowed; color: var(--text-faint); }
+
+/* ---------- badges ---------- */
+.badge {
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px;
+  border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  background: var(--surface-sunken); color: var(--text-muted); border: 1px solid var(--border);
+}
+.badge-success { background: var(--success-soft); color: var(--success); border-color: #b9e1cd; }
+.badge-danger { background: var(--danger-soft); color: var(--danger); border-color: #f5c2bd; }
+.badge-info { background: var(--info-soft); color: var(--info); border-color: #bcd8ee; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
