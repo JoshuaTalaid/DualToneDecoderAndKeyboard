@@ -336,6 +336,7 @@ function sosResponse(sos, f, fs) {
   return Math.hypot(H[0], H[1]);
 }
 function butterLow(order, fc, fs) {
+  if (!(order >= 1) || !Number.isFinite(fc)) throw new Error(`Butterworth low-pass design failed (order ${order}, cutoff ${fc} Hz, Fs ${fs} Hz)`);
   const wc = 2 * fs * Math.tan(Math.PI * fc / fs), fs2 = 2 * fs;
   const poles = butterProto(order).map((p) => bilin([p[0] * wc, p[1] * wc], fs2));
   const sos = pairPoles(poles).map(([a1, a2]) => ({ b: [1, 2, 1], a: [1, a1, a2] }));
@@ -345,6 +346,7 @@ function butterLow(order, fc, fs) {
   return sos;
 }
 function butterHigh(order, fc, fs) {
+  if (!(order >= 1) || !Number.isFinite(fc)) throw new Error(`Butterworth high-pass design failed (order ${order}, cutoff ${fc} Hz, Fs ${fs} Hz)`);
   const wc = 2 * fs * Math.tan(Math.PI * fc / fs), fs2 = 2 * fs;
   const poles = butterProto(order).map((p) => bilin(cdiv([wc, 0], p), fs2));
   const sos = pairPoles(poles).map(([a1, a2]) => ({ b: [1, -2, 1], a: [1, a1, a2] }));
@@ -483,7 +485,7 @@ class SystemDesign {
     }
     out.push(`harmonic (2f,3f) clearance from any other tolerance zone: ${wh.toFixed(1)} Hz`);
     out.push(`IM (f2+-f1, 2f1-f2, ...) clearance from any tolerance zone: ${wi.toFixed(1)} Hz`);
-    out.push(`all tones on integer Goertzel bins of the 80 ms window (12.5 Hz): ${F.every((f) => Math.abs(f / 12.5 - Math.round(f / 12.5)) < 1e-9)}`);
+    out.push(`all tones on integer Goertzel bins of the ${this.cfg.window_ms} ms window (${+this.bin_hz.toPrecision(6)} Hz): ${F.every((f) => Math.abs(f / this.bin_hz - Math.round(f / this.bin_hz)) < 1e-6)}`);
     out.push(`noise probes available: ${this.probe_freqs.length}`);
     return out;
   }
@@ -524,15 +526,25 @@ class AntiAliasFilter {
   constructor(fPass, adcFs, simFs = SIM_FS, gpass = 1, gstop = 60, maxOrder = 20) {
     this.f_pass = fPass; this.adc_fs = adcFs; this.sim_fs = simFs; this.f_stop = adcFs - fPass;
     this.insufficient = this.f_stop <= 1.15 * fPass;
+    // The filter is designed with the bilinear transform at the simulation rate, so its stopband edge must stay below that rate's Nyquist.
+    // For very fast ADCs (>= ~100 kHz, e.g. a 192 kHz sound card) the true edge Fs - Fpass is out of range and is clamped for the model.
+    this.f_stop_design = Math.min(this.f_stop, 0.45 * simFs);
+    this.clamped = !this.insufficient && this.f_stop_design < this.f_stop;
     if (this.insufficient) { this.order = 8; this.fc = 0.4 * adcFs; }
-    else { const r = buttordLow(fPass, this.f_stop, gpass, gstop, simFs); this.order = Math.min(r.order, maxOrder); this.fc = r.fc; }
+    else {
+      const r = buttordLow(fPass, this.f_stop_design, gpass, gstop, simFs);
+      this.order = Number.isFinite(r.order) && r.order >= 1 ? Math.min(r.order, maxOrder) : 2;
+      this.fc = Number.isFinite(r.fc) && r.fc > 0 ? r.fc : 1.1 * fPass;
+    }
     this.sos = butterLow(this.order, this.fc, simFs);
   }
   apply(x) { return sosfilt(this.sos, x, null); }
   response(freqs) { return freqs.map((f) => sosResponse(this.sos, f, this.sim_fs)); }
   describe() {
     let s = `Butterworth order ${this.order}, fc(-3dB)=${this.fc.toFixed(0)} Hz, passband<= ${this.f_pass.toFixed(0)} Hz, stopband>= ${this.f_stop.toFixed(0)} Hz, Nyquist=${(this.adc_fs / 2).toFixed(0)} Hz`;
-    if (this.insufficient) s += "  [Fs < 2*(Fmax+tol): no valid AA filter exists]"; return s;
+    if (this.insufficient) s += "  [Fs < 2*(Fmax+tol): no valid AA filter exists]";
+    else if (this.clamped) s += `  [model limit: designed for a ${this.f_stop_design.toFixed(0)} Hz stopband edge]`;
+    return s;
   }
 }
 
@@ -1066,7 +1078,7 @@ const dspInfo = computed(() => {
       'Analysis window': `${d.cfg.window_ms} ms, hop ${d.cfg.hop_ms} ms, resolution ${g(d.bin_hz)} Hz`,
       'Samples per window': String(d.N),
     };
-  } catch (e) { return {}; }
+  } catch (e) { return { 'DSP configuration error': e.message }; }
 });
 
 /* ------------------------------ detection panel / events ------------------------------ */
@@ -1273,7 +1285,7 @@ async function playWave(builder) {
 }
 async function generatePlay() {
   const ch = sig.char, p = { ...channelParams(), lead_ms: 250, tail_ms: 500 };
-  const fs = await playWave((rate) => { const r = renderChannel(ch, rate, p, new Rng()).x; let pk = 0; for (let i = 0; i < r.length; i++) pk = Math.max(pk, Math.abs(r[i])); const o = new Float64Array(r.length); for (let i = 0; i < r.length; i++) o[i] = Math.max(-1, Math.min(1, r[i])); return o; });
+  const fs = await playWave((rate) => { const r = renderChannel(ch, rate, p, new Rng()).x; const o = new Float64Array(r.length); for (let i = 0; i < r.length; i++) o[i] = Math.max(-1, Math.min(1, r[i])); return o; });
   if (fs) { setError(''); status.value = `Playing '${ch}' (${p.duration_ms} ms) at ${fs} Hz` + (listening.value ? '' : "   (start listening in Real-time mode to decode it)"); }
 }
 function testOutput() {
@@ -1303,10 +1315,13 @@ function unitChecks() {
   }
   const aa = new AntiAliasFilter(d.aa_f_pass, 48000), ap = aa.response([3200])[0], as = aa.response([aa.f_stop])[0];
   out.push(['Anti-alias: <=1 dB at 3.2 kHz, >=60 dB at Fs-3.2 kHz', -20 * Math.log10(ap) <= 1.05 && -20 * Math.log10(as) >= 59.5, `${(-20 * Math.log10(ap)).toFixed(2)} dB / ${(-20 * Math.log10(as)).toFixed(1)} dB`]);
+  const aaRates = [8000, 11025, 16000, 22050, 32000, 44100, 48000, 88200, 96000, 176400, 192000]; let aaBad = [];
+  for (const fr2 of aaRates) { try { const f = new AntiAliasFilter(d.aa_f_pass, fr2), r = f.response([100, 1000, 3200, 20000]); if (!r.every(Number.isFinite) || -20 * Math.log10(r[2]) > 1.05) aaBad.push(fr2); } catch (e) { aaBad.push(fr2); } }
+  out.push(['Anti-alias filter builds for every ADC rate 8 kHz .. 192 kHz', aaBad.length === 0, aaBad.length ? 'failed at ' + aaBad.join(', ') + ' Hz' : `${aaRates.length} rates checked`]);
   out.push(['Alias frequency of 3125 Hz at Fs=4000', Math.abs(Sampler.aliasFrequency(3125, 4000) - 875) < 1e-9, '875 Hz']);
   out.push(['36 unique (low, high) pairs', new Set([...CHARS].map((c) => charToFreqs(c).join('/'))).size === 36, '36']);
   // one clean decode per character through the full chain
-  const p = pipe.simulate; let ok = 0;
+  let ok = 0;
   for (const ch of CHARS) { const r = pipe.simulate(ch, { ...defaultChannel(), snr_db: 20 }, { adc_fs: 48000, aa_enabled: true, dsp_fs: DSP_FS_DEFAULT }, 7); if (r.committed === ch) ok++; }
   out.push(['All 36 characters decode (SNR 20 dB, 48 kHz)', ok === 36, `${ok}/36`]);
   return out;
@@ -1330,7 +1345,14 @@ async function runSnrSweep() {
   }
   snrReport = rows; snrDone.value = true; status.value = `SNR sweep done (${trials} random characters per SNR point).`; busy.value = false; drawTab('SNR vs accuracy');
 }
-const copyHistory = () => { try { navigator.clipboard.writeText(history.value.join(' ')); status.value = 'History copied.'; } catch (e) { /* ignore */ } };
+async function copyHistory() {
+  const text = history.value.join(' ');
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(text);
+    else { const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); if (!ok) throw new Error('copy command refused'); }
+    status.value = 'History copied.';
+  } catch (e) { setError('Could not copy to the clipboard: ' + e.message + ' (the clipboard needs https:// or localhost).'); }
+}
 
 /* ------------------------------ demos (sampling / reconstruction / AA) ------------------------------ */
 function reconstruct(samples, fs, tOut, t0, half = 32, beta = 8.6) {
@@ -1488,15 +1510,16 @@ function drawTab(name, snap = null) {
       const aa = pipe.aaFilter(d.aa_f_pass, hw), fmax = Math.min(hw, 40000), fl = [], N1 = 600;
       for (let i = 0; i < N1; i++) fl.push(10 * (fmax / 10) ** (i / (N1 - 1)));
       const dbOf = (h) => 20 * Math.log10(h + 1e-9), bf = []; for (let i = 0; i < 400; i++) bf.push(10 ** (1.3 + (Math.log10(d.nyq * 0.999) - 1.3) * i / 399));
-      const fInt = hw - 2000, nT = Math.floor(0.05 * SIM_FS), x = new Float64Array(nT), xa = new Float64Array(nT);
-      for (let i = 0; i < nT; i++) { const t = i / SIM_FS; x[i] = 0.4 * Math.sin(2 * Math.PI * 1900 * t) + (fInt < SIM_FS / 2 ? 0.4 * Math.sin(2 * Math.PI * fInt * t) : 0); }
-      const y = aa.apply(x), s0 = displaySpectrum(x, SIM_FS, 16384), s1 = displaySpectrum(y, SIM_FS, 16384), wnorm = 1;
-      rows = [{ title: aa.describe(), xlabel: 'frequency (Hz)', ylabel: '|H| (dB)', xlog: true, xlim: [10, fmax], ylim: [-100, 5], legend: 'bottom-left',
+      const fInt = hw - 2000, nT = Math.floor(0.05 * SIM_FS), x = new Float64Array(nT), canShowInt = fInt > 0 && fInt < 0.45 * SIM_FS;
+      for (let i = 0; i < nT; i++) { const t = i / SIM_FS; x[i] = 0.4 * Math.sin(2 * Math.PI * 1900 * t) + (canShowInt ? 0.4 * Math.sin(2 * Math.PI * fInt * t) : 0); }
+      const live = mode.value === 'live', bypassed = !live && !sig.aa, y = bypassed ? x : aa.apply(x), s0 = displaySpectrum(x, SIM_FS, 16384), s1 = displaySpectrum(y, SIM_FS, 16384);
+      const afterLabel = bypassed ? 'after AA filter (BYPASSED)' : 'after AA filter', bodeTitle = aa.describe() + (live ? '\n(model of the ideal filter; the real ADC filter is inside your sound card)' : bypassed ? '\n(the AA filter switch is off: the simulated signal is NOT filtered)' : '');
+      rows = [{ title: bodeTitle, xlabel: 'frequency (Hz)', ylabel: '|H| (dB)', xlog: true, xlim: [10, fmax], ylim: [-100, 5], legend: 'bottom-left',
           lines: [{ x: fl, y: aa.response(fl).map(dbOf), color: COL.low, label: 'anti-aliasing filter' }, { x: bf, y: bf.map((f) => dbOf(sosResponse(d.bpf_sos, f, d.fs))), color: COL.green, label: 'digital band-pass' }],
           vspans: [{ a: F_MIN, b: F_MAX, color: 'rgba(255,165,0,.2)', label: 'valid tones' }],
           vlines: [{ x: aa.f_stop, color: COL.det, dash: true, label: `stopband edge ${aa.f_stop} Hz` }, { x: hw / 2, color: '#000', dash: true, label: `Nyquist ${hw / 2} Hz` }] },
-        { title: `1.9 kHz tone + interferer at ${fInt} Hz (would alias to 2000 Hz at Fs = ${hw} Hz)`, xlabel: 'frequency (Hz)', ylabel: 'dB', xlim: [0, Math.min(hw, 60000)], ylim: [-100, 0], legend: 'right',
-          lines: [{ x: s0.f, y: s0.db, color: '#999', label: 'before AA filter' }, { x: s1.f, y: s1.db, color: COL.low, label: 'after AA filter' }] }];
+        { title: canShowInt ? `1.9 kHz tone + interferer at ${fInt} Hz (would alias to 2000 Hz at Fs = ${hw} Hz)` : `1.9 kHz tone only: an interferer at ${fInt} Hz is above this model's ${SIM_FS / 2000} kHz limit, so none is drawn`, xlabel: 'frequency (Hz)', ylabel: 'dB', xlim: [0, Math.min(hw, 60000)], ylim: [-100, 0], legend: 'right',
+          lines: [{ x: s0.f, y: s0.db, color: '#999', label: 'before AA filter' }, { x: s1.f, y: s1.db, color: COL.low, label: afterLabel }] }];
     } else if (name === 'SNR vs accuracy') {
       rows = snrReport ? [{ title: 'Decoding accuracy vs SNR (full chain, 48 kHz, 10 random characters per point)', xlabel: 'SNR (dB, in 8 kHz reference bandwidth)', ylabel: '% of trials', ylim: [-3, 103], legend: 'right',
         lines: [{ x: snrReport.map((r) => r[0]), y: snrReport.map((r) => r[1]), color: COL.green, lw: 2, label: 'correct' }, { x: snrReport.map((r) => r[0]), y: snrReport.map((r) => r[2]), color: COL.det, lw: 2, label: 'substitution' },
